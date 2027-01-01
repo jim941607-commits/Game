@@ -1,0 +1,1288 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>兵棋推演：鋼鐵包圍網</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      font-family: 'Inter', 'Noto Sans TC', system-ui, sans-serif;
+      background: #0b1018;
+      color: #e2e8f0;
+      overflow-x: hidden;
+    }
+    .cmd-btn {
+      background: linear-gradient(180deg, #243044 0%, #192232 100%);
+      border: 1px solid #334155;
+      color: #e2e8f0;
+      transition: all 0.15s ease;
+    }
+    .cmd-btn:hover:not(:disabled) {
+      background: linear-gradient(180deg, #31415a 0%, #222e42 100%);
+      border-color: #60a5fa;
+      transform: translateY(-1px);
+    }
+    .cmd-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .cmd-btn.active {
+      background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+      border-color: #93c5fd;
+      color: #fff;
+      box-shadow: 0 0 12px rgba(59, 130, 246, 0.35);
+    }
+    .panel-card {
+      background: rgba(15, 23, 36, 0.94);
+      border: 1px solid #263347;
+    }
+    .mono { font-variant-numeric: tabular-nums; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f1724; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col lg:flex-row">
+  <!-- 左側指揮面板 -->
+  <aside class="w-full lg:w-80 xl:w-[340px] shrink-0 panel-card border-b lg:border-b-0 lg:border-r p-3 sm:p-4 flex flex-col gap-3 overflow-y-auto lg:h-screen">
+    <div class="flex items-center justify-between gap-2">
+      <div>
+        <h1 class="text-base sm:text-lg font-black tracking-wide text-white flex items-center gap-2">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24]"></span>
+          兵棋推演：鋼鐵包圍網
+        </h1>
+        <p class="text-[11px] text-slate-400">即時戰術推演 · 嚴格一格一單位</p>
+      </div>
+      <span id="diffBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">普通</span>
+    </div>
+
+    <!-- 狀態 HUD -->
+    <section class="bg-[#0a1019] border border-[#223045] rounded-xl p-2.5 grid grid-cols-2 gap-2 text-xs mono">
+      <div>
+        <div class="text-[10px] text-slate-400">作戰日期</div>
+        <div id="hudDay" class="font-bold text-white text-sm">第 1 日 (00/30s)</div>
+      </div>
+      <div>
+        <div class="text-[10px] text-slate-400">下次增援抽卡</div>
+        <div id="hudCardTimer" class="font-bold text-amber-300 text-sm">30s</div>
+      </div>
+      <div>
+        <div class="text-[10px] text-slate-400">戰損 (我/敵)</div>
+        <div id="hudKills" class="font-bold text-emerald-300">0 / 0</div>
+      </div>
+      <div>
+        <div class="text-[10px] text-slate-400">空軍次數</div>
+        <div id="hudAir" class="font-bold text-sky-300">1 次</div>
+      </div>
+    </section>
+
+    <!-- 時間與速度控制 -->
+    <section class="flex flex-col gap-1.5">
+      <div class="grid grid-cols-5 gap-1">
+        <button id="btnPause" class="cmd-btn col-span-2 rounded-lg py-1.5 text-xs font-bold">開始</button>
+        <button data-speed="0.5" class="cmd-btn rounded-lg py-1.5 text-xs font-semibold">0.5x</button>
+        <button data-speed="1" class="cmd-btn active rounded-lg py-1.5 text-xs font-semibold">1x</button>
+        <button data-speed="2" class="cmd-btn rounded-lg py-1.5 text-xs font-semibold">2x</button>
+      </div>
+      <div class="grid grid-cols-3 gap-1">
+        <button data-speed="4" class="cmd-btn rounded-lg py-1.5 text-xs font-semibold">4x 極速</button>
+        <button id="btnReset" class="cmd-btn col-span-2 rounded-lg py-1.5 text-xs font-semibold text-amber-200">↻ 重新開始</button>
+      </div>
+      <button id="btnDownload" class="cmd-btn w-full rounded-lg py-1.5 text-xs font-semibold text-emerald-300 flex items-center justify-center gap-1.5">
+        <span>💾</span> 下載單機版 (.html)
+      </button>
+    </section>
+
+    <!-- 劇本與難度 -->
+    <section class="grid grid-cols-1 gap-1.5">
+      <select id="scenarioSelect" class="bg-[#0e1622] border border-[#334155] rounded-lg px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-blue-400">
+        <option value="assault">劇本一：包圍突襲戰</option>
+        <option value="bridges">劇本二：橋頭防禦戰</option>
+        <option value="pass">劇本三：山口阻擊戰</option>
+        <option value="forest">劇本四：森林伏擊戰</option>
+        <option value="pincer">劇本五：雙翼鉗形攻勢</option>
+        <option value="breakthrough">劇本六：裝甲大突破</option>
+      </select>
+      <div class="grid grid-cols-3 gap-1">
+        <button data-diff="easy" class="cmd-btn rounded-lg py-1 text-xs">簡單</button>
+        <button data-diff="normal" class="cmd-btn active rounded-lg py-1 text-xs">普通</button>
+        <button data-diff="hard" class="cmd-btn rounded-lg py-1 text-xs">困難</button>
+      </div>
+    </section>
+
+    <!-- 多人連線與模式 -->
+    <section class="bg-[#0a1019] border border-[#223045] rounded-xl p-2.5 flex flex-col gap-1.5">
+      <div class="flex items-center justify-between">
+        <span class="text-[11px] font-bold text-slate-300 tracking-wide">對戰模式</span>
+        <span id="mpStatus" class="text-[10px] text-slate-400">人機對戰</span>
+      </div>
+      <div class="grid grid-cols-3 gap-1">
+        <button data-mode="ai" class="cmd-btn active rounded-lg py-1 text-[11px]">單人 AI</button>
+        <button data-mode="local" class="cmd-btn rounded-lg py-1 text-[11px]">本機雙人</button>
+        <button data-mode="online" class="cmd-btn rounded-lg py-1 text-[11px]">線上雙人</button>
+      </div>
+      <div id="localSideRow" class="hidden grid grid-cols-2 gap-1 pt-1">
+        <button data-side="blue" class="cmd-btn active rounded-lg py-1 text-[11px] text-blue-300">指揮藍軍</button>
+        <button data-side="red" class="cmd-btn rounded-lg py-1 text-[11px] text-rose-300">指揮紅軍</button>
+      </div>
+      <div id="onlinePanel" class="hidden flex flex-col gap-1.5 pt-1">
+        <div class="flex gap-1">
+          <input id="roomCodeInput" type="text" placeholder="輸入房號 (例: 8888)" class="flex-1 bg-[#0e1622] border border-[#334155] rounded-lg px-2 py-1 text-xs text-slate-100 outline-none focus:border-blue-400" />
+          <button id="btnJoinRoom" class="cmd-btn rounded-lg px-2.5 py-1 text-xs font-bold text-emerald-300">連線</button>
+        </div>
+        <div id="onlineRoleHint" class="text-[10px] text-slate-400">支援下載後 P2P 連線：房主藍軍，第二位紅軍</div>
+      </div>
+    </section>
+
+    <!-- 每日戰術 -->
+    <section class="flex flex-col gap-1.5">
+      <div class="text-[11px] font-bold text-slate-300 tracking-wide">每日戰術方針</div>
+      <div class="grid grid-cols-3 gap-1">
+        <button data-tactic="blitz" class="cmd-btn active rounded-lg py-1.5 text-xs">⚡ 閃電戰</button>
+        <button data-tactic="dig" class="cmd-btn rounded-lg py-1.5 text-xs">🛡 築壘</button>
+        <button data-tactic="suppress" class="cmd-btn rounded-lg py-1.5 text-xs">💥 壓制</button>
+      </div>
+    </section>
+
+    <!-- 空軍、補給與增援抽卡 -->
+    <section class="flex flex-col gap-1.5">
+      <div class="text-[11px] font-bold text-slate-300 tracking-wide">戰役支援</div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <button id="btnSupplyDrop" class="cmd-btn rounded-lg px-2 py-1.5 text-xs font-medium flex items-center justify-center gap-1">
+          <span>📦</span> 空投補給 +
+        </button>
+        <button id="btnReinforce" class="cmd-btn rounded-lg px-2 py-1.5 text-xs font-medium flex items-center justify-center gap-1">
+          <span>🎖</span> <span id="btnReinforceText">增援抽卡 (1)</span>
+        </button>
+      </div>
+      <button id="btnAirStrike" class="cmd-btn rounded-lg px-2 py-1.5 text-xs font-medium flex items-center justify-center gap-1 text-sky-200">
+        <span>✈️</span> 呼叫空襲 (73% 成功率)
+      </button>
+      <div id="reinforceHint" class="text-[10px] text-slate-400 text-center">首日 30 秒，之後每 30 秒自動觸發增援抽卡</div>
+    </section>
+
+    <!-- 選取單位資訊 -->
+    <section id="selectedPanel" class="bg-[#0a1019] border border-[#223045] rounded-xl p-2.5 text-xs leading-relaxed text-slate-300">
+      <div class="font-bold text-white mb-0.5">部隊指揮</div>
+      <div>點擊藍色單位選取。右鍵（或 Shift+左鍵）規劃行軍路線。嚴格一格一單位，不可互換位置。</div>
+    </section>
+
+    <!-- 戰況紀錄 -->
+    <section class="flex-1 min-h-[110px] bg-[#0a1019] border border-[#223045] rounded-xl p-2.5 flex flex-col">
+      <div class="text-[11px] font-bold text-slate-300 mb-1.5">戰報紀錄</div>
+      <div id="battleLog" class="text-[11px] text-slate-400 space-y-1 overflow-y-auto max-h-40 pr-1"></div>
+    </section>
+  </aside>
+
+  <!-- 右側地圖畫布區 -->
+  <main class="flex-1 flex flex-col items-center justify-center p-2 sm:p-4 lg:p-5 relative overflow-hidden">
+    <!-- Toast 提示 -->
+    <div id="toast" class="pointer-events-none fixed top-4 right-4 z-50 hidden px-3.5 py-2 rounded-xl text-xs font-bold shadow-xl border transition-all"></div>
+
+    <div class="w-full max-w-[980px] flex flex-col gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 px-1">
+        <div class="flex flex-wrap items-center gap-3">
+          <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-blue-500 mr-1"></span>我方部隊</span>
+          <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-rose-500 mr-1"></span>敵軍部隊</span>
+          <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-emerald-800 mr-1"></span>樹林</span>
+          <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-stone-500 mr-1"></span>山地</span>
+          <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-blue-700 mr-1"></span>河流</span>
+          <span><span class="inline-block w-2.5 h-2.5 rounded-sm bg-amber-600 mr-1"></span>橋樑</span>
+        </div>
+        <div class="text-slate-400">左鍵選取 · 右鍵移動 · Shift+左鍵排隊</div>
+      </div>
+
+      <div class="relative rounded-2xl overflow-hidden border border-[#2a3950] shadow-2xl bg-[#0e151f] w-full aspect-[14/9]">
+        <canvas id="board" class="w-full h-full block cursor-pointer"></canvas>
+      </div>
+    </div>
+  </main>
+
+  <!-- 增援抽卡彈窗 -->
+  <div id="cardModal" class="hidden fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#121a27] border border-[#2d3e57] rounded-2xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-2">
+        <span id="cardModalBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">開戰部署 · 暫停中</span>
+      </div>
+      <h2 id="cardModalTitle" class="text-lg sm:text-xl font-black text-white mb-1">選擇 1 張開局增援卡</h2>
+      <p id="cardModalDesc" class="text-xs text-slate-400 mb-4">選擇 1 支部隊部署於我方總部前線，完成後即可點擊「開始」</p>
+
+      <div id="enemyCardBanner" class="hidden mb-3 bg-rose-950/60 border border-rose-500/50 rounded-xl px-3.5 py-2 text-center">
+        <div class="text-[10px] uppercase tracking-wider text-rose-300/90 font-bold mb-0.5">敵軍同步獲得增援</div>
+        <div id="enemyCardBannerText" class="text-xs sm:text-sm font-bold text-rose-200"></div>
+      </div>
+
+      <div id="cardChoices" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+    </div>
+  </div>
+
+  <!-- 勝負結算彈窗 -->
+  <div id="endModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-[#121a27] border border-[#334155] rounded-2xl max-w-sm w-full p-6 text-center shadow-2xl">
+      <div id="endIcon" class="text-4xl mb-2">🏆</div>
+      <h2 id="endTitle" class="text-2xl font-black text-white mb-1">戰役勝利</h2>
+      <p id="endStats" class="text-sm text-slate-300 mb-5"></p>
+      <button id="btnPlayAgain" class="cmd-btn active w-full rounded-xl py-2.5 text-sm font-bold">再來一局</button>
+    </div>
+  </div>
+
+  <script>
+    // ==================== 核心常數 ====================
+    const COLS = 14;
+    const ROWS = 9;
+    const FIRST_DAY_SECONDS = 30; // 縮短第 1 日至 30 秒，加速進入增援抽卡循環
+    const DAY_SECONDS = 60;
+    const CARD_CYCLE_SECONDS = 30;
+    const BASE_TIME_SCALE = 0.45; // 1x 速度調慢至更有戰術感的節奏
+
+    const TERRAIN = { PLAIN: 0, FOREST: 1, MTN: 2, RIVER: 3, BRIDGE: 4 };
+
+    const UNIT_TYPES = {
+      armor: { label: '裝甲', hp: 165, atk: 34, def: 24, cd: 1.35, range: 1, armor: true },
+      mech:  { label: '機步', hp: 150, atk: 26, def: 26, cd: 1.50, range: 1, armor: true },
+      inf:   { label: '步兵', hp: 140, atk: 19, def: 34, cd: 1.95, range: 1, armor: false },
+      cav:   { label: '偵察', hp: 105, atk: 18, def: 16, cd: 0.95, range: 1, armor: false },
+      arty:  { label: '火砲', hp: 100, atk: 32, def: 10, cd: 2.65, range: 2, armor: false }
+    };
+
+    const ATTACHMENTS = {
+      recon:  { name: '偵察', color: '#38bdf8', desc: '移速提升' },
+      logi:   { name: '運輸', color: '#a3e635', desc: '補給消耗降低' },
+      sparty: { name: '自走砲', color: '#fb923c', desc: '邊行邊打' },
+      at:     { name: '反坦', color: '#f87171', desc: '對裝甲增傷' },
+      aa:     { name: '防空', color: '#c084fc', desc: '削弱敵空襲' },
+      eng:    { name: '工兵', color: '#facc15', desc: '築壘加速' }
+    };
+
+    const REINFORCE_CARD_POOL = [
+      { typeKey: 'armor', name: '獨立裝甲團', scale: 0.78, slots: ['recon'], desc: '高機動力裝甲突擊部隊，適合穿插包圍。' },
+      { typeKey: 'mech',  name: '增援機步團', scale: 0.78, slots: ['at'],    desc: '攻守兼備的機械化步兵，適合填線與推進。' },
+      { typeKey: 'inf',   name: '增援步兵團', scale: 0.78, slots: ['aa'],    desc: '高防禦且附帶防空連，適合死守地形與橋樑。' },
+      { typeKey: 'cav',   name: '特戰偵察團', scale: 0.78, slots: ['recon'], desc: '極高移動速度，專責繞後斷補。' },
+      { typeKey: 'arty',  name: '支援火砲團', scale: 0.78, slots: ['logi'],  desc: '射程 2 格的遠程火力支援部隊。' }
+    ];
+
+    const DIFFICULTY = {
+      easy:   { label: '簡單', enemyHp: 1.00, enemyAtk: 0.95, enemyCd: 1.08, smartAi: false },
+      normal: { label: '普通', enemyHp: 1.25, enemyAtk: 1.20, enemyCd: 0.88, smartAi: true },
+      hard:   { label: '困難', enemyHp: 1.50, enemyAtk: 1.40, enemyCd: 0.72, smartAi: true }
+    };
+
+    // ==================== 狀態變數 ====================
+    let grid = [];
+    let units = [];
+    let floats = [];
+    let blueHQ = { x: 0, y: 4 };
+    let redHQ = { x: COLS - 1, y: 4 };
+    let selectedId = null;
+    let running = false;
+    let gameOver = false;
+    let speed = 1;
+    let difficulty = 'normal';
+    let gameMode = 'ai'; // 'ai' | 'local' | 'online'
+    let mySide = 'blue'; // 'blue' | 'red'
+    let onlineRoomId = null;
+    let tactic = 'blitz';
+    let scenarioName = 'assault';
+    let day = 1;
+    let dayTimer = 0;
+    let cardTimer = 0;
+    let airCharges = 1;
+    let reinforceCharges = 1;
+    let enemyKills = 0;
+    let playerKills = 0;
+    let nextUnitUid = 1;
+    let pendingReinforce = false;
+    let ripplePhase = 0;
+
+    // ==================== 工具函式 ====================
+    const inBounds = (x, y) => x >= 0 && x < COLS && y >= 0 && y < ROWS;
+    const unitAt = (x, y) => units.find(u => u.hp > 0 && u.x === x && u.y === y);
+
+    function currentDayLength() {
+      return day === 1 ? FIRST_DAY_SECONDS : DAY_SECONDS;
+    }
+
+    function createUnit(side, typeKey, name, x, y, scale = 1, slots = []) {
+      const tpl = UNIT_TYPES[typeKey];
+      const diff = DIFFICULTY[difficulty];
+      const hpMult = side === 'red' ? diff.enemyHp : 1;
+      const atkMult = side === 'red' ? diff.enemyAtk : 1;
+      const maxHp = Math.round(tpl.hp * scale * hpMult);
+      return {
+        id: `u_${nextUnitUid++}`,
+        side,
+        typeKey,
+        name,
+        x, y,
+        hp: maxHp,
+        maxHp,
+        supply: 100,
+        entrench: 0,
+        atk: Math.round(tpl.atk * scale * atkMult),
+        def: Math.round(tpl.def * scale),
+        range: tpl.range,
+        armor: tpl.armor,
+        baseCd: tpl.cd * (side === 'red' ? diff.enemyCd : 1),
+        cd: 0.4,
+        scale,
+        slots: [...slots],
+        supplied: true,
+        queue: []
+      };
+    }
+
+    function addFloat(x, y, text, color = '#fff') {
+      floats.push({ x: x + 0.5, y: y + 0.3, text, color, life: 1.1 });
+    }
+
+    function addLog(msg) {
+      const log = document.getElementById('battleLog');
+      const div = document.createElement('div');
+      div.textContent = `[D${day}] ${msg}`;
+      log.prepend(div);
+      while (log.children.length > 24) log.removeChild(log.lastChild);
+    }
+
+    let toastTimer = null;
+    function showToast(msg, tone = 'blue') {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = 'pointer-events-none fixed top-4 right-4 z-50 px-3.5 py-2 rounded-xl text-xs font-bold shadow-xl border';
+      if (tone === 'red') el.classList.add('bg-rose-950/90', 'border-rose-500/60', 'text-rose-200');
+      else if (tone === 'green') el.classList.add('bg-emerald-950/90', 'border-emerald-500/60', 'text-emerald-200');
+      else el.classList.add('bg-slate-900/95', 'border-sky-500/60', 'text-sky-200');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    // ==================== 6 個劇本生成 ====================
+    function makeScenario(name) {
+      scenarioName = name;
+      grid = Array.from({ length: ROWS }, () => Array(COLS).fill(TERRAIN.PLAIN));
+      units = [];
+      floats = [];
+      selectedId = null;
+      running = false;
+      gameOver = false;
+      day = 1;
+      dayTimer = 0;
+      cardTimer = 0;
+      airCharges = 1;
+      reinforceCharges = 1;
+      enemyKills = 0;
+      playerKills = 0;
+      pendingReinforce = false;
+      blueHQ = { x: 0, y: 4 };
+      redHQ = { x: COLS - 1, y: 4 };
+
+      if (name === 'assault') {
+        for (let r = 0; r < 3; r++) grid[r][6] = TERRAIN.MTN;
+        grid[3][5] = TERRAIN.FOREST; grid[4][5] = TERRAIN.FOREST; grid[5][8] = TERRAIN.FOREST; grid[6][8] = TERRAIN.FOREST;
+        units.push(
+          createUnit('blue', 'armor', '第1裝甲師', 2, 2, 1, ['recon', 'sparty']),
+          createUnit('blue', 'mech',  '第2機步師', 2, 4, 1, ['at']),
+          createUnit('blue', 'inf',   '第3步兵師', 2, 6, 1, ['aa']),
+          createUnit('blue', 'cav',   '偵察騎兵團', 1, 7, 0.78, ['recon']),
+          createUnit('red', 'armor', '敵裝甲師', 8, 4, 1, ['at']),
+          createUnit('red', 'inf',   '敵步兵師', 9, 2, 1, ['eng']),
+          createUnit('red', 'inf',   '敵步兵師', 9, 6, 1, ['aa']),
+          createUnit('red', 'arty',  '敵火砲團', 11, 4, 0.78, ['logi'])
+        );
+      } else if (name === 'bridges') {
+        for (let r = 0; r < ROWS; r++) grid[r][6] = TERRAIN.RIVER;
+        for (const r of [1, 4, 7]) grid[r][6] = TERRAIN.BRIDGE;
+        grid[2][5] = TERRAIN.FOREST; grid[6][5] = TERRAIN.FOREST;
+        units.push(
+          createUnit('blue', 'inf',   '橋頭步兵師', 5, 1, 1, ['eng', 'aa']),
+          createUnit('blue', 'inf',   '中路步兵師', 5, 4, 1, ['at', 'eng']),
+          createUnit('blue', 'inf',   '南路步兵師', 5, 7, 1, ['eng']),
+          createUnit('blue', 'armor', '預備裝甲師', 3, 4, 1, ['sparty']),
+          createUnit('blue', 'arty',  '砲兵團', 2, 2, 0.78, ['logi']),
+          createUnit('red', 'armor', '敵裝甲師', 9, 1, 1, ['recon']),
+          createUnit('red', 'armor', '敵裝甲師', 9, 4, 1, ['sparty']),
+          createUnit('red', 'inf',   '敵步兵師', 9, 7, 1, ['at']),
+          createUnit('red', 'arty',  '敵重砲團', 12, 4, 0.78, ['logi'])
+        );
+      } else if (name === 'pass') {
+        for (let r = 2; r <= 6; r++) grid[r][6] = TERRAIN.MTN;
+        grid[1][6] = TERRAIN.FOREST; grid[7][6] = TERRAIN.FOREST;
+        units.push(
+          createUnit('blue', 'inf',   '山地步兵師', 4, 1, 1, ['eng', 'at']),
+          createUnit('blue', 'armor', '北翼裝甲團', 2, 1, 0.78, ['recon']),
+          createUnit('blue', 'inf',   '南翼步兵師', 4, 7, 1, ['eng']),
+          createUnit('blue', 'mech',  '中央機步師', 3, 4, 1, ['sparty']),
+          createUnit('red', 'armor', '敵裝甲師', 9, 1, 1, ['at']),
+          createUnit('red', 'inf',   '敵守備師', 8, 4, 1, ['eng']),
+          createUnit('red', 'mech',  '敵機步師', 9, 7, 1, ['recon']),
+          createUnit('red', 'arty',  '敵砲兵團', 11, 4, 0.78, ['logi'])
+        );
+      } else if (name === 'forest') {
+        for (let r = 1; r <= 7; r++) {
+          for (let c = 4; c <= 9; c++) {
+            if ((r + c) % 2 === 0) grid[r][c] = TERRAIN.FOREST;
+          }
+        }
+        units.push(
+          createUnit('blue', 'inf',  '森林步兵師', 3, 2, 1, ['at', 'eng']),
+          createUnit('blue', 'inf',  '伏擊步兵師', 3, 5, 1, ['aa', 'at']),
+          createUnit('blue', 'cav',  '游擊偵察團', 2, 7, 0.78, ['recon']),
+          createUnit('blue', 'arty', '支援火砲團', 1, 4, 0.78, ['logi']),
+          createUnit('red', 'armor', '敵突擊裝甲', 9, 3, 1, ['recon']),
+          createUnit('red', 'mech',  '敵機步師', 9, 5, 1, ['sparty']),
+          createUnit('red', 'inf',   '敵步兵師', 10, 2, 1, ['eng'])
+        );
+      } else if (name === 'pincer') {
+        for (let r = 2; r <= 6; r++) grid[r][7] = TERRAIN.RIVER;
+        grid[1][7] = TERRAIN.BRIDGE; grid[7][7] = TERRAIN.BRIDGE;
+        grid[4][7] = TERRAIN.BRIDGE;
+        units.push(
+          createUnit('blue', 'armor', '北鉗裝甲師', 2, 1, 1, ['recon', 'sparty']),
+          createUnit('blue', 'inf',   '牽制步兵師', 4, 4, 1, ['eng']),
+          createUnit('blue', 'armor', '南鉗裝甲師', 2, 7, 1, ['recon', 'at']),
+          createUnit('blue', 'mech',  '預備機步團', 1, 4, 0.78, ['logi']),
+          createUnit('red', 'inf',   '敵北守師', 9, 1, 1, ['eng']),
+          createUnit('red', 'armor', '敵預備裝甲', 10, 4, 1, ['at']),
+          createUnit('red', 'inf',   '敵南守師', 9, 7, 1, ['eng']),
+          createUnit('red', 'arty',  '敵砲兵團', 12, 4, 0.78, ['logi'])
+        );
+      } else {
+        // breakthrough
+        grid[2][7] = TERRAIN.FOREST; grid[6][7] = TERRAIN.FOREST;
+        units.push(
+          createUnit('blue', 'armor', '第1重裝師', 2, 2, 1, ['sparty', 'at']),
+          createUnit('blue', 'armor', '第2重裝師', 2, 4, 1, ['recon', 'logi']),
+          createUnit('blue', 'armor', '第3重裝師', 2, 6, 1, ['sparty']),
+          createUnit('blue', 'mech',  '跟進機步師', 1, 3, 1, ['aa']),
+          createUnit('red', 'armor', '敵重裝師', 9, 2, 1, ['at']),
+          createUnit('red', 'armor', '敵重裝師', 9, 4, 1, ['sparty']),
+          createUnit('red', 'mech',  '敵機步師', 9, 6, 1, ['eng']),
+          createUnit('red', 'arty',  '敵重砲團', 11, 4, 0.78, ['logi'])
+        );
+      }
+
+      document.getElementById('btnPause').textContent = '開始';
+      document.getElementById('btnReinforce').disabled = false;
+      document.getElementById('reinforceHint').textContent = '首日 30 秒，之後每 30 秒自動獲得增援抽卡次數';
+      document.getElementById('battleLog').innerHTML = '';
+      document.getElementById('endModal').classList.add('hidden');
+      recomputeSupplyLines();
+      updateUI();
+      openCardChoiceModal(true, null);
+    }
+
+    // ==================== BFS 補給線與包圍檢測 ====================
+    function recomputeSupplyLines() {
+      for (const side of ['blue', 'red']) {
+        const hq = side === 'blue' ? blueHQ : redHQ;
+        const visited = new Set();
+        const queue = [hq];
+        visited.add(`${hq.x},${hq.y}`);
+        while (queue.length) {
+          const cur = queue.shift();
+          for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+            const nx = cur.x + dx, ny = cur.y + dy;
+            if (!inBounds(nx, ny)) continue;
+            const key = `${nx},${ny}`;
+            if (visited.has(key)) continue;
+            if (grid[ny][nx] === TERRAIN.MTN || grid[ny][nx] === TERRAIN.RIVER) continue;
+            const occ = unitAt(nx, ny);
+            if (occ && occ.side !== side) continue;
+            visited.add(key);
+            queue.push({ x: nx, y: ny });
+          }
+        }
+        for (const u of units) {
+          if (u.hp > 0 && u.side === side) {
+            u.supplied = visited.has(`${u.x},${u.y}`);
+          }
+        }
+      }
+    }
+
+    // ==================== 敵我增援抽卡 ====================
+    function applyEnemyReinforceCard() {
+      const candidates = [
+        { x: redHQ.x - 1, y: redHQ.y },
+        { x: redHQ.x - 1, y: redHQ.y - 1 },
+        { x: redHQ.x - 1, y: redHQ.y + 1 },
+        { x: redHQ.x, y: redHQ.y - 1 },
+        { x: redHQ.x, y: redHQ.y + 1 },
+        { x: redHQ.x - 2, y: redHQ.y }
+      ].filter(p => inBounds(p.x, p.y) && !unitAt(p.x, p.y) && grid[p.y][p.x] !== TERRAIN.RIVER);
+
+      if (candidates.length === 0) return null;
+      const sp = candidates[Math.floor(Math.random() * candidates.length)];
+      const card = REINFORCE_CARD_POOL[Math.floor(Math.random() * REINFORCE_CARD_POOL.length)];
+      const u = createUnit('red', card.typeKey, `敵${card.name}`, sp.x, sp.y, card.scale, card.slots);
+      units.push(u);
+      addFloat(sp.x, sp.y, `+${u.name}`, '#f87171');
+      addLog(`🟥 敵軍透過增援抽卡部署了【${u.name}】！`);
+      showToast(`敵軍抽中增援部隊【${u.name}】！`, 'red');
+      return { unitName: u.name, attName: UNIT_TYPES[card.typeKey].label, desc: card.desc };
+    }
+
+    function openCardChoiceModal(isOpening = false, enemyChoice = null) {
+      const container = document.getElementById('cardChoices');
+      const badge = document.getElementById('cardModalBadge');
+      const title = document.getElementById('cardModalTitle');
+      const desc = document.getElementById('cardModalDesc');
+      const enemyBanner = document.getElementById('enemyCardBanner');
+      const enemyBannerText = document.getElementById('enemyCardBannerText');
+
+      container.innerHTML = '';
+      if (isOpening) {
+        badge.textContent = '開戰部署 · 暫停中';
+        title.textContent = '選擇 1 張開局增援卡';
+        desc.textContent = '選擇 1 支部隊部署於我方總部前線，完成後即可點擊「開始」';
+        enemyBanner.classList.add('hidden');
+      } else {
+        badge.textContent = `30秒增援抽卡 · 第 ${day} 日 · 暫停中`;
+        title.textContent = '選擇 1 張增援部隊卡';
+        desc.textContent = '選取後將立即部署於我方總部周圍空位';
+        if (enemyChoice) {
+          enemyBannerText.textContent = `${enemyChoice.unitName}（${enemyChoice.attName}）已抵達敵軍總部前線`;
+          enemyBanner.classList.remove('hidden');
+        } else {
+          enemyBanner.classList.add('hidden');
+        }
+      }
+
+      const shuffled = [...REINFORCE_CARD_POOL].sort(() => Math.random() - 0.5).slice(0, 3);
+      for (const card of shuffled) {
+        const tpl = UNIT_TYPES[card.typeKey];
+        const btn = document.createElement('button');
+        btn.className = 'bg-[#101620] hover:bg-[#1a2434] border border-[#2d3c52] hover:border-amber-400/70 rounded-xl p-4 text-left flex flex-col gap-2 transition-all hover:-translate-y-1 cursor-pointer';
+        btn.innerHTML = `
+          <div class="flex items-center justify-between w-full">
+            <span class="px-2 py-1 rounded-lg font-black text-xs text-slate-950 bg-blue-400">${tpl.label}</span>
+            <span class="text-[10px] px-2 py-0.5 rounded-full border font-bold bg-slate-800/80 text-slate-200 border-slate-600">增援抽卡</span>
+          </div>
+          <div class="font-bold text-sm text-white">${card.name}</div>
+          <div class="text-xs text-slate-300 leading-relaxed flex-1">${card.desc}</div>
+          <div class="text-[10px] text-amber-300/90 mono">攻 ${Math.round(tpl.atk * card.scale)} / 防 ${Math.round(tpl.def * card.scale)} / 射程 ${tpl.range}</div>
+          <div class="mt-1 text-[11px] font-bold text-emerald-300">部署至總部前線 →</div>
+        `;
+        btn.onclick = () => {
+          const spawnTiles = [
+            { x: blueHQ.x + 1, y: blueHQ.y },
+            { x: blueHQ.x + 1, y: blueHQ.y - 1 },
+            { x: blueHQ.x + 1, y: blueHQ.y + 1 },
+            { x: blueHQ.x, y: blueHQ.y - 1 },
+            { x: blueHQ.x, y: blueHQ.y + 1 },
+            { x: blueHQ.x + 2, y: blueHQ.y }
+          ].filter(p => inBounds(p.x, p.y) && !unitAt(p.x, p.y) && grid[p.y][p.x] !== TERRAIN.RIVER);
+
+          if (spawnTiles.length === 0) {
+            showToast('總部周圍已被佔滿，請先挪開部隊！', 'red');
+            return;
+          }
+          const sp = spawnTiles[0];
+          const u = createUnit('blue', card.typeKey, card.name, sp.x, sp.y, card.scale, card.slots);
+          units.push(u);
+          addFloat(sp.x, sp.y, '增援抵達!', '#60a5fa');
+          addLog(`🟦 我方透過增援抽卡部署了【${u.name}】！`);
+          showToast(`🎖 增援抽中：${u.name} 已抵達前線！`, 'green');
+          document.getElementById('cardModal').classList.add('hidden');
+          pendingReinforce = false;
+          if (!isOpening && reinforceCharges > 0) reinforceCharges--;
+          recomputeSupplyLines();
+          updateUI();
+        };
+        container.appendChild(btn);
+      }
+
+      document.getElementById('cardModal').classList.remove('hidden');
+    }
+
+    // ==================== 模擬主循環 ====================
+    function step(rawDt) {
+      ripplePhase += rawDt * 2.2;
+      for (const f of floats) { f.y -= rawDt * 0.55; f.life -= rawDt; }
+      floats = floats.filter(f => f.life > 0);
+
+      if (!running || gameOver) return;
+
+      const dt = rawDt * speed * BASE_TIME_SCALE;
+      dayTimer += dt;
+      cardTimer += dt;
+
+      // 日期推進（第 1 日縮短為 30 秒，之後每 60 秒一日）
+      if (dayTimer >= currentDayLength()) {
+        dayTimer -= currentDayLength();
+        day++;
+        airCharges++;
+        reinforceCharges++;
+        for (const u of units) {
+          if (u.hp > 0 && u.supplied) u.supply = Math.min(100, u.supply + 20);
+        }
+        addLog(`📅 進入第 ${day} 日，補給線物資送達，空軍與增援抽卡次數 +1。`);
+        showToast(`進入第 ${day} 日！`, 'blue');
+      }
+
+      // 每 30 秒觸發雙方同步增援抽卡
+      if (cardTimer >= CARD_CYCLE_SECONDS) {
+        cardTimer -= CARD_CYCLE_SECONDS;
+        running = false;
+        document.getElementById('btnPause').textContent = '開始';
+        pendingReinforce = true;
+        reinforceCharges++;
+        const enemyChoice = gameMode === 'ai' ? applyEnemyReinforceCard() : null;
+        openCardChoiceModal(false, enemyChoice);
+        updateUI();
+        return;
+      }
+
+      recomputeSupplyLines();
+
+      const diff = DIFFICULTY[difficulty];
+      for (const u of units) {
+        if (u.hp <= 0) continue;
+        u.cd -= dt;
+
+        // 斷補耗損
+        if (!u.supplied) {
+          u.supply = Math.max(0, u.supply - dt * 1.9);
+        } else if (u.supply < 100) {
+          u.supply = Math.min(100, u.supply + dt * (u.slots.includes('logi') ? 1.8 : 0.9));
+        }
+
+        // 築壘
+        const digRate = (u.slots.includes('eng') ? 3.2 : 1.6) * (tactic === 'dig' && u.side === 'blue' ? 2.2 : 1);
+        if (u.queue.length === 0 && (tactic === 'dig' && u.side === 'blue' || u.typeKey === 'inf')) {
+          u.entrench = Math.min(28, u.entrench + dt * digRate * 0.45);
+        }
+
+        // 索敵與開火
+        let targets = units.filter(o => o.hp > 0 && o.side !== u.side && (Math.abs(o.x - u.x) + Math.abs(o.y - u.y)) <= u.range);
+        if (targets.length && diff.smartAi && u.side === 'red') {
+          targets.sort((a, b) => (a.supplied - b.supplied) || (a.hp - b.hp));
+        }
+
+        let fired = false;
+        if (targets.length > 0 && u.cd <= 0) {
+          const t = targets[0];
+          const terrainDef = grid[t.y][t.x] === TERRAIN.FOREST ? 9 : grid[t.y][t.x] === TERRAIN.BRIDGE ? 11 : 0;
+          const flankCount = units.filter(a => a.hp > 0 && a.side === u.side && Math.abs(a.x - t.x) + Math.abs(a.y - t.y) === 1).length;
+          const flankBonus = Math.max(0, flankCount - 1) * 5;
+          const atBonus = (u.slots.includes('at') && t.armor) ? 10 : 0;
+          const supMult = u.supplied ? (u.supply < 25 ? 0.6 : 1) : 0.5;
+          const tacMult = (tactic === 'suppress' && u.side === 'blue') ? 1.25 : 1;
+          const dmg = Math.max(5, Math.round(((u.atk + atBonus) * supMult * tacMult + flankBonus) - (t.def + t.entrench + terrainDef) * 0.42));
+          t.hp -= dmg;
+          addFloat(t.x, t.y, `-${dmg}`, u.side === 'blue' ? '#fde047' : '#f87171');
+          u.supply = Math.max(0, u.supply - (u.slots.includes('logi') ? 1.4 : 2.6));
+          u.cd = u.baseCd * (tactic === 'blitz' && u.side === 'blue' ? 0.8 : 1);
+          fired = true;
+
+          if (t.hp <= 0) {
+            t.hp = 0;
+            if (u.side === 'blue') enemyKills++; else playerKills++;
+            addLog(`${u.side === 'blue' ? '🟦' : '🟥'} ${u.name} 殲滅了 ${t.name}！`);
+          }
+        }
+
+        // 移動（自行火砲支援邊行邊打；嚴格一格一單位，不可互換位置）
+        const canMove = u.cd <= 0 || (fired && u.slots.includes('sparty'));
+        if (canMove && (!fired || u.slots.includes('sparty'))) {
+          let nx = u.x, ny = u.y;
+          if (u.side === 'blue' && u.queue.length > 0) {
+            const next = u.queue[0];
+            const dx = Math.sign(next.x - u.x), dy = Math.sign(next.y - u.y);
+            if (Math.abs(next.x - u.x) >= Math.abs(next.y - u.y)) nx += dx; else ny += dy;
+            if (nx === next.x && ny === next.y) u.queue.shift();
+          } else if (u.side === 'red' && gameMode === 'ai' && !targets.length) {
+            const enemies = units.filter(o => o.hp > 0 && o.side === 'blue');
+            if (enemies.length) {
+              enemies.sort((a, b) => (Math.abs(a.x - u.x) + Math.abs(a.y - u.y)) - (Math.abs(b.x - u.x) + Math.abs(b.y - u.y)));
+              const target = enemies[0];
+              const dx = Math.sign(target.x - u.x), dy = Math.sign(target.y - u.y);
+              if (Math.abs(target.x - u.x) >= Math.abs(target.y - u.y)) nx += dx; else ny += dy;
+            }
+          } else if (u.side === 'red' && gameMode !== 'ai' && u.queue.length > 0) {
+            const next = u.queue[0];
+            const dx = Math.sign(next.x - u.x), dy = Math.sign(next.y - u.y);
+            if (Math.abs(next.x - u.x) >= Math.abs(next.y - u.y)) nx += dx; else ny += dy;
+            if (nx === next.x && ny === next.y) u.queue.shift();
+          }
+
+          if ((nx !== u.x || ny !== u.y) && inBounds(nx, ny)) {
+            const terr = grid[ny][nx];
+            const blockedTerrain = terr === TERRAIN.RIVER || (terr === TERRAIN.MTN && u.armor);
+            const occ = unitAt(nx, ny);
+            // 嚴格一格一單位，不可互換位置：有人佔格就原地等候
+            if (!blockedTerrain && !occ) {
+              u.x = nx;
+              u.y = ny;
+              u.entrench = Math.max(0, u.entrench - 7);
+              const moveMult = u.slots.includes('recon') ? 0.62 : 0.8;
+              const blitzMult = (tactic === 'blitz' && u.side === 'blue') ? 0.8 : 1;
+              if (!fired) u.cd = u.baseCd * moveMult * blitzMult;
+            }
+          }
+        }
+      }
+
+      // 檢查勝負
+      const blueAlive = units.some(u => u.side === 'blue' && u.hp > 0);
+      const redAlive = units.some(u => u.side === 'red' && u.hp > 0);
+      if (!blueAlive || !redAlive) {
+        gameOver = true;
+        running = false;
+        const win = !redAlive;
+        document.getElementById('endIcon').textContent = win ? '🏆' : '💥';
+        document.getElementById('endTitle').textContent = win ? '戰役勝利！' : '防線失守';
+        document.getElementById('endStats').textContent = `總耗時 ${day} 日 · 殲滅敵軍 ${enemyKills} 支部隊 · 我軍損失 ${playerKills} 支部隊`;
+        document.getElementById('endModal').classList.remove('hidden');
+      }
+    }
+
+    // ==================== Canvas 繪製 ====================
+    const canvas = document.getElementById('board');
+    const ctx = canvas.getContext('2d');
+
+    function drawTerrain(c, r, tileW, tileH) {
+      const x = c * tileW, y = r * tileH;
+      const t = grid[r][c];
+      if (t === TERRAIN.PLAIN) {
+        ctx.fillStyle = ((r + c) % 2 === 0) ? '#27332a' : '#243027';
+        ctx.fillRect(x, y, tileW, tileH);
+        ctx.strokeStyle = 'rgba(255,255,255,0.035)';
+        ctx.beginPath();
+        ctx.moveTo(x, y + tileH * 0.5);
+        ctx.quadraticCurveTo(x + tileW * 0.5, y + tileH * 0.35, x + tileW, y + tileH * 0.55);
+        ctx.stroke();
+      } else if (t === TERRAIN.FOREST) {
+        ctx.fillStyle = '#1b3a24';
+        ctx.fillRect(x, y, tileW, tileH);
+        for (const [ox, oy, s] of [[0.28,0.4,0.16],[0.68,0.38,0.14],[0.5,0.68,0.18]]) {
+          ctx.fillStyle = '#122819';
+          ctx.beginPath();
+          ctx.arc(x + tileW * ox, y + tileH * (oy + 0.06), tileW * s, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#2d6a40';
+          ctx.beginPath();
+          ctx.moveTo(x + tileW * ox, y + tileH * (oy - 0.16));
+          ctx.lineTo(x + tileW * (ox - s), y + tileH * (oy + 0.08));
+          ctx.lineTo(x + tileW * (ox + s), y + tileH * (oy + 0.08));
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (t === TERRAIN.MTN) {
+        ctx.fillStyle = '#3b3a38';
+        ctx.fillRect(x, y, tileW, tileH);
+        ctx.fillStyle = '#6b7280';
+        ctx.beginPath();
+        ctx.moveTo(x + tileW * 0.5, y + tileH * 0.14);
+        ctx.lineTo(x + tileW * 0.12, y + tileH * 0.86);
+        ctx.lineTo(x + tileW * 0.88, y + tileH * 0.86);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#e5e7eb';
+        ctx.beginPath();
+        ctx.moveTo(x + tileW * 0.5, y + tileH * 0.14);
+        ctx.lineTo(x + tileW * 0.37, y + tileH * 0.38);
+        ctx.lineTo(x + tileW * 0.63, y + tileH * 0.38);
+        ctx.closePath();
+        ctx.fill();
+      } else if (t === TERRAIN.RIVER) {
+        ctx.fillStyle = '#1d4f91';
+        ctx.fillRect(x, y, tileW, tileH);
+        ctx.strokeStyle = 'rgba(147, 197, 253, 0.35)';
+        ctx.lineWidth = 1.5;
+        const off = Math.sin(ripplePhase + r) * 4;
+        ctx.beginPath();
+        ctx.moveTo(x + tileW * 0.15 + off, y + tileH * 0.32);
+        ctx.lineTo(x + tileW * 0.65 + off, y + tileH * 0.32);
+        ctx.moveTo(x + tileW * 0.3 - off, y + tileH * 0.68);
+        ctx.lineTo(x + tileW * 0.8 - off, y + tileH * 0.68);
+        ctx.stroke();
+      } else if (t === TERRAIN.BRIDGE) {
+        ctx.fillStyle = '#1d4f91';
+        ctx.fillRect(x, y, tileW, tileH);
+        ctx.fillStyle = '#92400e';
+        ctx.fillRect(x, y + tileH * 0.24, tileW, tileH * 0.52);
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 1, y + tileH * 0.24, tileW - 2, tileH * 0.52);
+      }
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x, y, tileW, tileH);
+    }
+
+    function drawUnit(u, tileW, tileH) {
+      const pad = u.scale < 1 ? tileW * 0.18 : tileW * 0.1;
+      const x = u.x * tileW + pad;
+      const y = u.y * tileH + pad;
+      const w = tileW - pad * 2;
+      const h = tileH - pad * 2;
+
+      // 陰影
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(x + 2, y + 3, w, h);
+
+      // NATO 棋子底色
+      ctx.fillStyle = u.side === 'blue' ? '#1e40af' : '#991b1b';
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = u.id === selectedId ? '#facc15' : (u.side === 'blue' ? '#60a5fa' : '#f87171');
+      ctx.lineWidth = u.id === selectedId ? 3 : 1.8;
+      ctx.strokeRect(x, y, w, h);
+
+      // 斷補警示框
+      if (!u.supplied) {
+        ctx.fillStyle = '#f97316';
+        ctx.font = `bold ${Math.max(8, Math.round(tileW * 0.13))}px sans-serif`;
+        ctx.fillText('斷', x + 3, y + Math.max(10, tileH * 0.18));
+      }
+
+      // 工事盾牌
+      if (u.entrench > 2) {
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(x + w - 7, y + 7, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 7px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(Math.round(u.entrench), x + w - 7, y + 9.5);
+        ctx.textAlign = 'left';
+      }
+
+      // 兵種符號
+      const cx = x + w / 2, cy = y + h * 0.43;
+      ctx.strokeStyle = '#ffffff';
+      ctx.fillStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      if (u.typeKey === 'armor') {
+        ctx.strokeRect(cx - w * 0.24, cy - h * 0.12, w * 0.48, h * 0.24);
+        ctx.beginPath();
+        ctx.arc(cx - w * 0.12, cy, 2.2, 0, Math.PI * 2);
+        ctx.arc(cx + w * 0.12, cy, 2.2, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (u.typeKey === 'inf') {
+        ctx.beginPath();
+        ctx.moveTo(cx - w * 0.26, cy - h * 0.14); ctx.lineTo(cx + w * 0.26, cy + h * 0.14);
+        ctx.moveTo(cx + w * 0.26, cy - h * 0.14); ctx.lineTo(cx - w * 0.26, cy + h * 0.14);
+        ctx.stroke();
+      } else if (u.typeKey === 'mech') {
+        ctx.strokeRect(cx - w * 0.24, cy - h * 0.12, w * 0.48, h * 0.24);
+        ctx.beginPath();
+        ctx.moveTo(cx - w * 0.24, cy - h * 0.12); ctx.lineTo(cx + w * 0.24, cy + h * 0.12);
+        ctx.stroke();
+      } else if (u.typeKey === 'cav') {
+        ctx.beginPath();
+        ctx.moveTo(cx - w * 0.24, cy + h * 0.12); ctx.lineTo(cx + w * 0.24, cy - h * 0.12);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.min(w, h) * 0.13, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 血條與補給條
+      const barY = y + h - 10;
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(x + 2, barY, w - 4, 4);
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(x + 2, barY, (w - 4) * Math.max(0, u.hp / u.maxHp), 4);
+
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(x + 2, barY + 5, w - 4, 2.5);
+      ctx.fillStyle = u.supplied ? '#38bdf8' : '#f97316';
+      ctx.fillRect(x + 2, barY + 5, (w - 4) * Math.max(0, u.supply / 100), 2.5);
+    }
+
+    function draw() {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      if (canvas.width !== Math.round(rect.width) || canvas.height !== Math.round(rect.height)) {
+        canvas.width = Math.round(rect.width);
+        canvas.height = Math.round(rect.height);
+      }
+      const tileW = canvas.width / COLS;
+      const tileH = canvas.height / ROWS;
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          drawTerrain(c, r, tileW, tileH);
+        }
+      }
+
+      // 繪製 HQ
+      for (const [hq, col, lbl] of [[blueHQ, '#3b82f6', 'HQ'], [redHQ, '#ef4444', 'HQ']]) {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(hq.x * tileW + 3, hq.y * tileH + 3, tileW - 6, tileH - 6);
+        ctx.fillStyle = col;
+        ctx.font = `bold ${Math.max(10, Math.round(tileW * 0.2))}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText(lbl, (hq.x + 0.5) * tileW, (hq.y + 0.56) * tileH);
+        ctx.textAlign = 'left';
+      }
+      // 行軍路線虛線（僅顯示目前指揮官所屬陣營的路線，避免雙方互相看見對方意圖）
+      const visibleSide = gameMode === 'ai' ? 'blue' : mySide;
+      for (const u of units) {
+        if (u.hp <= 0 || u.queue.length === 0) continue;
+        if (u.side !== visibleSide) continue;
+        ctx.strokeStyle = u.id === selectedId ? '#facc15' : (u.side === 'blue' ? 'rgba(96,165,250,0.65)' : 'rgba(248,113,113,0.65)');
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo((u.x + 0.5) * tileW, (u.y + 0.5) * tileH);
+        for (const p of u.queue) {
+          ctx.lineTo((p.x + 0.5) * tileW, (p.y + 0.5) * tileH);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      for (const u of units) {
+        if (u.hp > 0) drawUnit(u, tileW, tileH);
+      }
+
+      // 浮動文字
+      for (const f of floats) {
+        ctx.globalAlpha = Math.max(0, f.life);
+        ctx.fillStyle = f.color;
+        ctx.font = `bold ${Math.max(11, Math.round(tileW * 0.2))}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText(f.text, f.x * tileW, f.y * tileH);
+        ctx.textAlign = 'left';
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function updateUI() {
+      const len = currentDayLength();
+      document.getElementById('hudDay').textContent = `第 ${day} 日 (${Math.floor(dayTimer).toString().padStart(2,'0')}/${len}s)`;
+      document.getElementById('hudCardTimer').textContent = `${Math.max(0, Math.ceil(CARD_CYCLE_SECONDS - cardTimer))}s`;
+      document.getElementById('hudKills').textContent = `${enemyKills} / ${playerKills}`;
+      document.getElementById('hudAir').textContent = `${airCharges} 次`;
+      document.getElementById('diffBadge').textContent = DIFFICULTY[difficulty].label;
+      const btnRe = document.getElementById('btnReinforce');
+      const btnReText = document.getElementById('btnReinforceText');
+      if (btnRe && btnReText) {
+        btnRe.disabled = reinforceCharges <= 0 && !pendingReinforce;
+        btnReText.textContent = `增援抽卡 (${reinforceCharges})`;
+      }
+    }
+
+    // ==================== 事件綁定 ====================
+    canvas.addEventListener('click', e => {
+      const rect = canvas.getBoundingClientRect();
+      const c = Math.floor((e.clientX - rect.left) / (rect.width / COLS));
+      const r = Math.floor((e.clientY - rect.top) / (rect.height / ROWS));
+      if (!inBounds(c, r)) return;
+      const hit = unitAt(c, r);
+      const controllableSide = gameMode === 'ai' ? 'blue' : mySide;
+      if (e.shiftKey && selectedId) {
+        const sel = units.find(u => u.id === selectedId && u.hp > 0);
+        if (sel && sel.side === controllableSide) sel.queue.push({ x: c, y: r });
+      } else if (hit && hit.side === controllableSide) {
+        selectedId = hit.id;
+      }
+      updateUI();
+    });
+
+    canvas.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const c = Math.floor((e.clientX - rect.left) / (rect.width / COLS));
+      const r = Math.floor((e.clientY - rect.top) / (rect.height / ROWS));
+      if (!inBounds(c, r) || !selectedId) return;
+      const controllableSide = gameMode === 'ai' ? 'blue' : mySide;
+      const sel = units.find(u => u.id === selectedId && u.hp > 0);
+      if (sel && sel.side === controllableSide) sel.queue = [{ x: c, y: r }];
+      updateUI();
+    });
+
+    document.querySelectorAll('[data-mode]').forEach(btn => {
+      btn.onclick = () => {
+        gameMode = btn.dataset.mode;
+        document.querySelectorAll('[data-mode]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('localSideRow').classList.toggle('hidden', gameMode !== 'local');
+        document.getElementById('onlinePanel').classList.toggle('hidden', gameMode !== 'online');
+        if (gameMode === 'ai') {
+          mySide = 'blue';
+          document.getElementById('mpStatus').textContent = '人機對戰';
+        } else if (gameMode === 'local') {
+          document.getElementById('mpStatus').textContent = `本機雙人 (${mySide === 'blue' ? '藍軍' : '紅軍'})`;
+        } else {
+          document.getElementById('mpStatus').textContent = '等待連線...';
+        }
+        selectedId = null;
+        showToast(`已切換至：${btn.textContent.trim()}`, 'blue');
+      };
+    });
+
+    document.querySelectorAll('[data-side]').forEach(btn => {
+      btn.onclick = () => {
+        mySide = btn.dataset.side;
+        document.querySelectorAll('[data-side]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedId = null;
+        document.getElementById('mpStatus').textContent = `本機雙人 (${mySide === 'blue' ? '藍軍' : '紅軍'})`;
+      };
+    });
+
+    document.getElementById('btnJoinRoom').onclick = () => {
+      const code = document.getElementById('roomCodeInput').value.trim();
+      if (!code) {
+        showToast('請輸入房號！', 'red');
+        return;
+      }
+      onlineRoomId = code;
+      if (typeof window.__joinOnlineRoom === 'function') {
+        window.__joinOnlineRoom(code);
+      } else {
+        document.getElementById('mpStatus').textContent = `房間 ${code} (正在連線...)`;
+        showToast('連線模組載入中，請稍候再試！', 'blue');
+      }
+    };
+
+    document.querySelectorAll('[data-speed]').forEach(btn => {
+      btn.onclick = () => {
+        speed = Number(btn.dataset.speed);
+        document.querySelectorAll('[data-speed]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+      };
+    });
+
+    document.querySelectorAll('[data-diff]').forEach(btn => {
+      btn.onclick = () => {
+        difficulty = btn.dataset.diff;
+        document.querySelectorAll('[data-diff]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        makeScenario(scenarioName);
+      };
+    });
+
+    document.querySelectorAll('[data-tactic]').forEach(btn => {
+      btn.onclick = () => {
+        tactic = btn.dataset.tactic;
+        document.querySelectorAll('[data-tactic]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        showToast(`切換戰術方針：${btn.textContent.trim()}`, 'blue');
+      };
+    });
+
+    document.getElementById('scenarioSelect').onchange = e => makeScenario(e.target.value);
+    document.getElementById('btnReset').onclick = () => makeScenario(scenarioName);
+    document.getElementById('btnPlayAgain').onclick = () => makeScenario(scenarioName);
+
+    document.getElementById('btnDownload').onclick = () => {
+      try {
+        const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+        const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'tactical-wargame.html';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('已開始下載 tactical-wargame.html！雙擊即可離線遊玩。', 'green');
+      } catch (err) {
+        showToast('下載失敗，請使用右上角「匯出」按鈕。', 'red');
+      }
+    };
+
+    document.getElementById('btnSupplyDrop').onclick = () => {
+      units.filter(u => u.side === 'blue' && u.hp > 0).forEach(u => { u.supply = 100; });
+      addLog('📦 已執行緊急空投，我方全軍補給恢復至 100%。');
+      showToast('📦 空投補給完成！', 'green');
+      updateUI();
+    };
+
+    document.getElementById('btnReinforce').onclick = () => {
+      if (reinforceCharges <= 0 && !pendingReinforce) {
+        showToast('目前沒有可用的增援抽卡次數！', 'red');
+        return;
+      }
+      running = false;
+      document.getElementById('btnPause').textContent = '開始';
+      openCardChoiceModal(false, null);
+    };
+
+    document.getElementById('btnAirStrike').onclick = () => {
+      if (airCharges <= 0) {
+        showToast('沒有剩餘空軍支援次數！', 'red');
+        return;
+      }
+      airCharges--;
+      const enemyAA = units.filter(u => u.side === 'red' && u.hp > 0 && u.slots.includes('aa')).length;
+      const chance = Math.max(0.25, 0.73 - enemyAA * 0.12);
+      if (Math.random() <= chance) {
+        units.filter(u => u.side === 'red' && u.hp > 0).forEach(u => {
+          u.hp = Math.max(1, u.hp - 22);
+          addFloat(u.x, u.y, '-22 空襲', '#38bdf8');
+        });
+        addLog(`✈️ 空襲成功！對敵軍全體造成 22 點打擊。`);
+        showToast('✈️ 空襲命中敵軍陣地！', 'green');
+      } else {
+        addLog('✈️ 空軍受敵方防空壓制，未能起飛。');
+        showToast('空軍任務失敗（防空干擾）', 'red');
+      }
+      updateUI();
+    };
+
+    // ==================== 啟動 ====================
+    let lastTime = performance.now();
+    function loop(now) {
+      const rawDt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+      step(rawDt);
+      draw();
+      updateUI();
+      requestAnimationFrame(loop);
+    }
+
+    window.onload = () => {
+      makeScenario('assault');
+      lastTime = performance.now();
+      requestAnimationFrame(loop);
+    };
+  </script>
+
+  <!-- 支援下載離線執行的 P2P 線上雙人即時同步模組 (PeerJS / WebRTC) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script>
+    let peer = null;
+    let conn = null;
+    let p2pSyncTimer = null;
+
+    function serializeP2PState() {
+      return {
+        type: 'state',
+        scenarioName,
+        day,
+        dayTimer,
+        cardTimer,
+        enemyKills,
+        playerKills,
+        running,
+        speed,
+        units: units.map(u => ({
+          id: u.id, side: u.side, typeKey: u.typeKey, name: u.name,
+          x: u.x, y: u.y, hp: u.hp, maxHp: u.maxHp, supply: u.supply,
+          entrench: u.entrench, atk: u.atk, def: u.def, range: u.range,
+          armor: u.armor, baseCd: u.baseCd, cd: u.cd, scale: u.scale,
+          slots: u.slots, supplied: u.supplied, queue: u.queue
+        }))
+      };
+    }
+
+    function applyP2PState(data) {
+      if (!data || !Array.isArray(data.units)) return;
+      if (data.scenarioName && data.scenarioName !== scenarioName) {
+        makeScenario(data.scenarioName);
+        document.getElementById('cardModal').classList.add('hidden');
+      }
+      day = data.day ?? day;
+      dayTimer = data.dayTimer ?? dayTimer;
+      cardTimer = data.cardTimer ?? cardTimer;
+      enemyKills = data.enemyKills ?? enemyKills;
+      playerKills = data.playerKills ?? playerKills;
+      running = !!data.running;
+      speed = data.speed ?? speed;
+      units = data.units;
+      updateUI();
+    }
+
+    function bindConnection(c) {
+      conn = c;
+      c.on('open', () => {
+        if (mySide === 'blue') {
+          document.getElementById('mpStatus').textContent = `房號 ${onlineRoomId} · 藍軍已連線`;
+          showToast('紅軍玩家已連線！可開始對戰。', 'green');
+        } else {
+          document.getElementById('mpStatus').textContent = `房號 ${onlineRoomId} · 紅軍已連線`;
+          document.getElementById('cardModal').classList.add('hidden');
+          showToast('已成功連上藍軍房主！', 'green');
+        }
+        if (p2pSyncTimer) clearInterval(p2pSyncTimer);
+        p2pSyncTimer = setInterval(() => {
+          if (!conn || !conn.open || gameMode !== 'online') return;
+          if (mySide === 'blue') {
+            conn.send(serializeP2PState());
+          } else {
+            const redOrders = units
+              .filter(u => u.side === 'red' && u.hp > 0 && u.queue.length > 0)
+              .map(u => ({ unitId: u.id, queue: u.queue }));
+            if (redOrders.length > 0) {
+              conn.send({ type: 'orders', orders: redOrders });
+            }
+          }
+        }, 250);
+      });
+
+      c.on('data', (data) => {
+        if (!data) return;
+        if (mySide === 'blue' && data.type === 'orders' && Array.isArray(data.orders)) {
+          for (const ord of data.orders) {
+            const u = units.find(v => v.id === ord.unitId && v.side === 'red' && v.hp > 0);
+            if (u) u.queue = ord.queue || [];
+          }
+        } else if (mySide === 'red' && data.type === 'state') {
+          applyP2PState(data);
+        }
+      });
+
+      c.on('close', () => {
+        showToast('對方已斷線', 'red');
+        document.getElementById('mpStatus').textContent = '連線已中斷';
+      });
+    }
+
+    window.__joinOnlineRoom = function (code) {
+      if (typeof Peer === 'undefined') {
+        showToast('PeerJS 載入失敗，請確認網路連線。', 'red');
+        return;
+      }
+      if (peer) { peer.destroy(); peer = null; }
+      if (p2pSyncTimer) { clearInterval(p2pSyncTimer); p2pSyncTimer = null; }
+
+      const hostPeerId = `pocket-wargame-room-${code.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+      document.getElementById('mpStatus').textContent = `正在連線房間 ${code}...`;
+
+      // 先嘗試以房主 ID 建立房間；若 ID 已被佔用則自動作為紅軍客機加入
+      const tryPeer = new Peer(hostPeerId);
+      tryPeer.on('open', () => {
+        peer = tryPeer;
+        mySide = 'blue';
+        document.getElementById('mpStatus').textContent = `房號 ${code} · 等待紅軍加入`;
+        document.getElementById('onlineRoleHint').textContent = `你是藍軍房主，請叫朋友輸入房號 ${code} 連線`;
+        showToast(`已建立 P2P 房間 ${code}，等待紅軍加入...`, 'green');
+        peer.on('connection', (incoming) => bindConnection(incoming));
+      });
+
+      tryPeer.on('error', (err) => {
+        if (err && err.type === 'unavailable-id') {
+          tryPeer.destroy();
+          peer = new Peer();
+          peer.on('open', () => {
+            mySide = 'red';
+            document.getElementById('onlineRoleHint').textContent = `你是紅軍客機，正在連接房號 ${code}...`;
+            const c = peer.connect(hostPeerId, { reliable: true });
+            bindConnection(c);
+          });
+          peer.on('error', (e) => {
+            console.error(e);
+            showToast('加入 P2P 房間失敗，請確認房號與網路。', 'red');
+          });
+        } else {
+          console.error(err);
+          showToast('連線錯誤：' + (err.type || '未知'), 'red');
+        }
+      });
+    };
+  </script>
+</body>
+</html>
